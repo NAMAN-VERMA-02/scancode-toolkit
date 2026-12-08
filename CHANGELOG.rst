@@ -711,6 +711,9 @@ This is a minor bugfix release with the following updates:
 
 - Updated github actions, for more details see https://github.com/nexB/skeleton/issues/75
 
+- Raise an error when files have no SHA1 for SPDX output
+  https://github.com/aboutcode-org/scancode-toolkit/issues/3453
+
 v32.0.2 - 2023-05-26
 ---------------------
 
