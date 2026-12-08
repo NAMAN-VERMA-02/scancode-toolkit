@@ -131,8 +131,8 @@ def _process_codebase(
     as_tagvalue=True,
     **kwargs,
 ):
-    check_sha1(codebase)
-    files = spdx_plugin.get_files(codebase, **kwargs)
+    files = list(spdx_plugin.get_files(codebase, **kwargs))
+    check_sha1(files)
     header = codebase.get_or_create_current_header()
     tool_name = header.tool_name
     tool_version = header.tool_version
@@ -165,17 +165,31 @@ def build_package_name(input_path):
     return 'scancode-toolkit-analyzed-package'
 
 
-def check_sha1(codebase):
-    has_sha1 = hasattr(codebase.root, 'sha1')
-    if not has_sha1:
-        import click
+def check_sha1(files):
+    """
+    Raise an error if any non-empty file is missing a SHA1 checksum.
+    """
+    missing = []
+    for file_data in files:
+        if file_data.get('type') != 'file':
+            continue
+        if file_data.get('file_type') == 'empty':
+            continue
+        if not file_data.get('sha1'):
+            missing.append(file_data.get('path', '<unknown>'))
 
-        click.secho(
-            'WARNING: Files are missing a SHA1 attribute. '
-            'Incomplete SPDX document created.',
-            err=True,
-            fg='red',
+    if missing:
+        import click
+        msg = (
+            f'Cannot write SPDX: {len(missing)} file(s) are missing a SHA1 checksum.\n'
+            'Run ScanCode with the --info option to include SHA1 checksums.\n'
+            'Examples of missing files:\n'
         )
+        for path in missing[:10]:
+            msg += f'  {path}\n'
+        if len(missing) > 10:
+            msg += f'  ... and {len(missing) - 10} more.\n'
+        raise click.UsageError(msg)
 
 
 def write_spdx(
@@ -261,8 +275,14 @@ def write_spdx(
         if file_data.get('file_type') == 'empty':
             checksum = Checksum(ChecksumAlgorithm.SHA1, "da39a3ee5e6b4b0d3255bfef95601890afd80709")
         else:
-            # FIXME: this sets the checksum of a file to the empty string hash if unknown; tracked in https://github.com/nexB/scancode-toolkit/issues/3453
-            checksum = Checksum(ChecksumAlgorithm.SHA1, file_data.get('sha1') or 'da39a3ee5e6b4b0d3255bfef95601890afd80709')
+            sha1 = file_data.get('sha1')
+            # This should have been validated before writing, but guard
+            # against empty strings or None just in case.
+            if not sha1:
+                raise ValueError(
+                    f'Missing SHA1 for non-empty file: {file_data.get("path")}'
+                )
+            checksum = Checksum(ChecksumAlgorithm.SHA1, sha1)
 
         file_entry = File(
             spdx_id=f'SPDXRef-{sid}',

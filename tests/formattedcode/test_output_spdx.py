@@ -158,7 +158,7 @@ def load_and_clean_tv(location):
             # only keep the left side of
             # DocumentNamespace: http://spdx.org/spdxdocs/unicode-ea31be0f-16de-4eab-9fc7-4e3bafb753d3
             line, _, _ = line.partition('-')
-    
+
         lines_append(line)
 
     return '\n'.join(lines)
@@ -362,3 +362,15 @@ def test_output_spdx_tv_sh1_of_empty_file():
     with io.open(result_file, encoding='utf-8') as res:
         results = res.read()
     assert 'FileChecksum: SHA1: da39a3ee5e6b4b0d3255bfef95601890afd80709' in results
+
+
+def test_spdx_tv_missing_sha1_raises_error():
+    test_dir = test_env.get_test_loc('spdx/simple/test.txt')
+    result_file = test_env.get_temp_file('spdx.tv')
+    # Run without --info so sha1 is not populated.
+    with pytest.raises(AssertionError, match='missing a SHA1 checksum'):
+        run_scan_click([test_dir, '--spdx-tv', result_file])
+    # check_sha1 raises before the output file is opened, so the file
+    # should not exist or be empty.
+    assert not os.path.exists(result_file) or os.path.getsize(result_file) == 0
+
