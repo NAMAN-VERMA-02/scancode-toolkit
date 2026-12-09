@@ -12,10 +12,12 @@ import io
 import os
 import re
 
+import click
 import pytest
 import xmltodict
 
 from commoncode.testcase import FileDrivenTesting
+from formattedcode.output_spdx import write_spdx
 
 from scancode.cli_test_utils import run_scan_click
 from scancode.cli_test_utils import run_scan_plain
@@ -364,13 +366,64 @@ def test_output_spdx_tv_sh1_of_empty_file():
     assert 'FileChecksum: SHA1: da39a3ee5e6b4b0d3255bfef95601890afd80709' in results
 
 
-def test_spdx_tv_missing_sha1_raises_error():
-    test_dir = test_env.get_test_loc('spdx/simple/test.txt')
-    result_file = test_env.get_temp_file('spdx.tv')
-    # Run without --info so sha1 is not populated.
-    with pytest.raises(AssertionError, match='missing a SHA1 checksum'):
-        run_scan_click([test_dir, '--spdx-tv', result_file])
-    # check_sha1 raises before the output file is opened, so the file
-    # should not exist or be empty.
-    assert not os.path.exists(result_file) or os.path.getsize(result_file) == 0
+def test_write_spdx_missing_sha1_values():
+    fake_files = [
+        {
+            'type': 'file',
+            'path': 'a.py',
+            'file_type': 'ASCII text',
+            'sha1': None,
+        },
+        {
+            'type': 'file',
+            'path': 'b.py',
+            'file_type': 'ASCII text',
+            'sha1': None,
+        },
+        {
+            'type': 'file',
+            'path': 'c.py',
+            'file_type': 'ASCII text',
+            'sha1': '0000000000000000000000000000000000000000',
+        },
+    ]
 
+    out = io.StringIO()
+    with pytest.raises(click.UsageError) as exc_info:
+        write_spdx(
+            codebase=None,
+            output_file=out,
+            files=fake_files,
+            tool_name='test',
+            tool_version='0',
+            notice='test notice',
+            package_name='test',
+        )
+
+    msg = str(exc_info.value)
+    assert '2 file(s) are missing a SHA1 checksum' in msg
+
+    assert 'a.py' in msg
+    assert 'b.py' in msg
+    assert 'c.py' not in msg
+
+
+def test_write_spdx_falls_back_to_package_only_when_field_absent():
+    fake_files = [
+        {'type': 'file', 'path': 'a.py', 'file_type': 'ASCII text'},
+        {'type': 'file', 'path': 'b.py', 'file_type': 'ASCII text'},
+    ]
+
+    out = io.StringIO()
+    write_spdx(
+        codebase=None,
+        output_file=out,
+        files=fake_files,
+        tool_name='test',
+        tool_version='0',
+        notice='',
+        package_name='test',
+    )
+    content = out.getvalue()
+    assert 'FilesAnalyzed: false' in content
+    assert 'FileName:' not in content
